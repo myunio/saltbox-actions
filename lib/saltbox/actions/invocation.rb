@@ -152,7 +152,8 @@ module Saltbox
       end
 
       # Refuses in this order, so the first check that fails gives the error:
-      # - the action's feature is off for the caller: not_found;
+      # - the action's feature is off for the caller: not_found, or the
+      #   :callable adapter's config.feature_refusal;
       # - the action's `agents` declaration bars this caller: human_required;
       # - the connection's access does not reach it: Error::OutsideAccess, an insufficient_scope;
       # - the token lacks the scope: insufficient_scope;
@@ -162,7 +163,9 @@ module Saltbox
       # validations: validation_failed. Last, #confirm! refuses a :confirm
       # action the person has not approved: confirmation_required.
       def refuse!
-        raise Error::NotFound unless @action.enabled_for?(@caller)
+        # No cause: a refusal raised while the caller handles another error
+        # would otherwise be matched by that error's rescue_from handler.
+        raise @action.feature_refusal_for(@caller), cause: nil unless @action.enabled_for?(@caller)
         raise Error::HumanRequired unless @caller.agent_allowed?(@action)
         raise Error::OutsideAccess.new(action: @action) unless @caller.reaches?(@action)
         raise Error::InsufficientScope unless @caller.includes_scope?(@action.required_scope)

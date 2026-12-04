@@ -203,9 +203,22 @@ module Saltbox
       end
 
       # @param key [String]
-      # @return [Boolean] whether the feature is on, as the :flipper adapter asks
+      # @return [Boolean] whether the feature is on, as the declared feature
+      #   adapter answers: Flipper for the flipper_actors, or the app's
+      #   config.feature_check for this action; on when neither is declared
       # @api private
-      def feature_on?(key) = !Adapters.declared?(:flipper) || Adapters::Features::Flipper.enabled?(key, flipper_actors)
+      def feature_on?(key)
+        if Adapters.declared?(:flipper) then Adapters::Features::Flipper.enabled?(key, flipper_actors)
+        elsif Adapters.declared?(:callable) then Adapters::Features::Callable.enabled?(key, self)
+        else true
+        end
+      end
+
+      # @param key [String]
+      # @return [Exception] what running the action raises while its feature
+      #   is off: the :callable adapter's config.feature_refusal, else not_found
+      # @api private
+      def feature_refusal(key) = Adapters.declared?(:callable) ? Adapters::Features::Callable.refusal(key, self) : Error::NotFound.new
 
       def apply_refreshed_caller
         fresh = refresh_caller

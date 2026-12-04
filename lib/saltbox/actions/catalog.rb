@@ -17,14 +17,24 @@ module Saltbox
 
       class_methods do
         # Whether the action's feature is on for the caller: always, unless
-        # it declares one and the :flipper adapter is declared, when Flipper
-        # is asked for the action's flipper_actors. Asked inside the caller's
-        # set-up, so its tenant is set.
+        # it declares one and a feature adapter is declared, when Flipper is
+        # asked for the action's flipper_actors (:flipper) or the app's
+        # config.feature_check for the action (:callable). Asked inside the
+        # caller's set-up, so its tenant is set.
         #
         # @param caller [Caller]
         # @return [Boolean] whether the action's feature is on for the caller, or the action needs none
         # @api public
         def enabled_for?(caller) = feature.nil? || new(current_caller: caller).send(:feature_on?, feature)
+
+        # What running the action raises while its feature is off for the
+        # caller: the :callable adapter's config.feature_refusal, else
+        # not_found.
+        #
+        # @param caller [Caller]
+        # @return [Exception]
+        # @api private
+        def feature_refusal_for(caller) = new(current_caller: caller).send(:feature_refusal, feature)
 
         # The permission keys a caller's person holds, for actions that
         # declare `permission`. None by default: the app's base class defines
