@@ -17,6 +17,7 @@ loads only when your app switches it on:
 | ActionPolicy authorization | `action_policy` | `:action_policy` in `config.adapters` |
 | Every call in the caller's tenant | `acts_as_tenant` | `:acts_as_tenant` in `config.adapters` |
 | Feature flags on actions | `flipper` | `:flipper` in `config.adapters` |
+| Features checked by your own code | none | `:callable` in `config.adapters`, with `config.feature_check` |
 | Paging lists | `pagy` (43 or later) | `:pagy` in `config.adapters` |
 | JSON API controller | none | `:controller` in `config.adapters` |
 | MCP server for AI agents | `mcp` | `:mcp` in `config.adapters` |
@@ -1141,7 +1142,8 @@ back the change.
 Every surface runs an action through `Saltbox::Actions::Invocation`. It
 refuses in the same order every time, so the same call gets the same answer:
 
-1. The action's feature flag is off: `not_found`.
+1. The action's feature flag is off: `not_found`, or under `:callable`, your
+   `config.feature_refusal`.
 2. Its `agents` rule bars this caller: `human_required`.
 3. The caller's access does not reach the action.
 4. The token lacks the scope: `insufficient_scope`.
@@ -1240,7 +1242,7 @@ give them.
 | `policy_rule :archive?` | The policy rule, when it is not the verb's own. |
 | `idempotent` | Running it twice with the same input changes nothing more, when the verb does not say so. `idempotent false` says it does. |
 | `featured` | Lists it as an MCP tool of its own (see MCP). The catalog marks it `"featured": true`. |
-| `feature "key"` | A feature flag. While it is off, callers get `not_found`. |
+| `feature "key"` | A feature flag. While it is off, callers get `not_found`, or under `:callable` your `config.feature_refusal`. |
 | `permission "events.manage"` | Permission keys the person must hold. `any_of("a", "b")` takes one of several. `permission :everyone` lets every signed-in person in. An action with no model declares one, under an authorization adapter. |
 | `output_schema(schema)` | The JSON Schema of the body it renders. |
 | `title "..."`, `description "..."` | Text for agents (see Titles and descriptions). |
@@ -2029,6 +2031,31 @@ add_column :versions, :invocation_id, :string
 `Caller.system`'s user has no id, so a job's versions record no person
 unless `user_for_paper_trail` names one.
 
+### Features from your own check
+
+`:flipper` asks Flipper whether an action's `feature` is on. When something
+else decides, such as the modules a tenant's contract covers, declare
+`:callable` instead and give the gem the check. An app declares one of the
+two; a check that also needs Flipper for some keys asks it itself:
+
+```ruby
+# config/initializers/saltbox_actions.rb
+config.adapters = [:pundit, :acts_as_tenant, :callable]
+# Called with the key and the action, built for the caller, so it knows
+# action.current_tenant and action.current_user. Answers true or false.
+config.feature_check = ->(key, action) do
+  Plan.key?(key) ? action.current_tenant.plan.includes?(key) : Flipper.enabled?(key, action.current_tenant)
+end
+# What running an action whose feature is off raises. Leave it unset for
+# not_found; give an exception class, built with the key, to refuse every
+# key the same way; or a callable returning an exception, or nil for not_found.
+config.feature_refusal = ->(key, _action) { PlanRequired.new(key) if Plan.key?(key) }
+```
+
+An action whose feature is off is left out of the actions list either way.
+Map your refusal to a response with `rescue_from` in your base class, as any
+other error of yours.
+
 ### Approvals
 
 The `:approvals` adapter keeps each agent's call to a `:confirm` action as a
@@ -2336,7 +2363,9 @@ Writing it needs the database, like `actions:check`.
 
 ## Configuration
 
-Every setting is a value, with a default that works for a plain Rails app.
+Every setting is a value, with a default that works for a plain Rails app,
+except `feature_check` and `feature_refusal`, which hold your code (see
+[Features from your own check](#features-from-your-own-check)).
 What runs around a call, and how your errors reach callers, is your base
 class's (see [The base class](#the-base-class)). Set only what you need:
 

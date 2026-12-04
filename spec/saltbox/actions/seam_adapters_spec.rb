@@ -47,6 +47,72 @@ RSpec.describe "The seam's adapters" do
     end
   end
 
+  describe ":callable" do
+    let(:refused) { Class.new(StandardError) }
+    let(:beta) do
+      Class.new(ApplicationAction) do
+        def self.name = "Events::PreviewAction"
+        define_verb :preview, kind: :read, on: :member
+        feature "event_preview"
+        policy_rule :show?
+        def perform = render(json: {title: event.title})
+      end
+    end
+    let(:on) { Set.new }
+    let(:asked) { [] }
+    let(:check) { ->(key, action) { asked << [key, action.current_tenant&.id] && on.include?(key) } }
+    let(:run) { ->(user) { Saltbox::Actions::Invocation.call(action: beta, caller: as_mcp(user), arguments: {id: event.id.to_s}) } }
+
+    around do |example|
+      with_settings(adapters: Saltbox::Actions.config.adapters - [:flipper] + [:callable], feature_check: check, feature_refusal: nil) { example.run }
+    end
+
+    it "asks the app's feature_check with the key and the action, which knows the caller's tenant" do
+      expect { run.call(manager) }.to be_not_found
+      expect(asked).to eq([["event_preview", 1]])
+      on << "event_preview"
+      expect(run.call(manager).body).to eq("title" => "AGM")
+      expect(beta).to be_listed_for(as_mcp(manager))
+    end
+
+    it "leaves an action whose feature is off out of the actions list" do
+      expect(beta).not_to be_listed_for(as_mcp(manager))
+    end
+
+    it "raises the app's feature_refusal class, built with the key, in place of not_found" do
+      with_settings(feature_refusal: refused) do
+        expect { run.call(manager) }.to raise_error(refused, "event_preview")
+      end
+    end
+
+    it "takes a callable refusal that chooses by key, nil leaving the key not_found" do
+      with_settings(feature_refusal: ->(key, _action) { refused.new("no #{key}") if key == "event_preview" }) do
+        expect { run.call(manager) }.to raise_error(refused, "no event_preview")
+      end
+      with_settings(feature_refusal: ->(_key, _action) {}) do
+        expect { run.call(manager) }.to be_not_found
+      end
+    end
+
+    it "refuses a refusal that gives something other than an exception" do
+      with_settings(feature_refusal: ->(_key, _action) { "nope" }) do
+        expect { run.call(manager) }.to raise_error(ArgumentError, /config.feature_refusal gave "nope" for "event_preview"/)
+      end
+    end
+
+    it "names the setting to add when feature_check is missing" do
+      with_settings(feature_check: nil) do
+        expect { run.call(manager) }.to raise_error(ArgumentError, /config.feature_check is not set/)
+      end
+    end
+
+    it "refuses settings it cannot call" do
+      config = Saltbox::Actions::Configuration.new
+      expect { config.feature_check = "event_preview" }.to raise_error(ArgumentError, /config.feature_check takes/)
+      expect { config.feature_refusal = :forbidden }.to raise_error(ArgumentError, /config.feature_refusal takes/)
+    end
+  end
+
   describe ":pagy" do
     around do |example|
       with_settings(adapters: Saltbox::Actions.config.adapters + [:pagy], list_adapter: nil) { example.run }

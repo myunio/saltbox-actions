@@ -21,6 +21,11 @@ RSpec.describe Saltbox::Actions::Adapters do
       .to raise_error(ArgumentError, "config.adapters declares :pundit and :action_policy: an app authorizes its actions with one; keep one")
   end
 
+  it "refuses two feature adapters" do
+    expect { config.adapters = [:flipper, :callable] }
+      .to raise_error(ArgumentError, /config.adapters declares :flipper and :callable: an app checks its actions' features with one/)
+  end
+
   it "refuses an adapter whose gem is not in the bundle, naming the gem to add" do
     missing = described_class::Adapter.new(:fake, :audit, "Fake", "saltbox_actions_no_such_gem", "a fake", nil)
     stub_const("#{described_class}::LIST", described_class::LIST.merge(fake: missing))

@@ -2,8 +2,10 @@ module Saltbox
   module Actions
     # The app's settings, set once in config/initializers/saltbox_actions.rb.
     # Every setting is a value: a string, symbol, number, boolean, or an
-    # array or hash of those. Every one has a default that works for a plain
-    # Rails app, so an app sets only what differs.
+    # array or hash of those, except the :callable adapter's feature_check
+    # and feature_refusal, which hold the app's code. Every one has a
+    # default that works for a plain Rails app, so an app sets only what
+    # differs.
     #
     # What an app adds to every call (who the caller is now, its tenant and
     # time zone, how an error reaches the caller, what runs once a change
@@ -81,8 +83,21 @@ module Saltbox
       #   none by default
       attr_reader :adapters
 
+      # @return [#call, nil] under the :callable adapter, what says whether
+      #   an action's feature is on: called with the key and the action,
+      #   built for the caller, it answers true or false (see Adapters::Features::Callable)
+      attr_reader :feature_check
+
+      # @return [Class, #call, nil] under the :callable adapter, what running
+      #   an action whose feature is off raises: an exception class, built
+      #   with the key, or a callable given the key and the action that
+      #   returns an exception, an exception class or nil; nil gives not_found
+      attr_reader :feature_refusal
+
       def initialize
         @adapters = [].freeze
+        @feature_check = nil
+        @feature_refusal = nil
         @app_name = "the app"
         @base_class = "ApplicationAction"
         @action_paths = ActionPaths.new(["app/actions"])
@@ -116,6 +131,25 @@ module Saltbox
       def adapters=(names)
         @adapters = Adapters.declare(names)
         Adapters.authorize_base! if equal?(Actions.config)
+      end
+
+      # @param check [#call, nil] ->(key, action) { true or false }
+      # @raise [ArgumentError] for anything that cannot be called with a key and an action
+      def feature_check=(check)
+        unless check.nil? || check.respond_to?(:call)
+          raise ArgumentError, "config.feature_check takes ->(key, action) { ... }, answering whether the feature is on, not #{check.inspect}"
+        end
+        @feature_check = check
+      end
+
+      # @param refusal [Class, #call, nil] an exception class, or ->(key, action) { exception or nil }
+      # @raise [ArgumentError] for anything else
+      def feature_refusal=(refusal)
+        exception_class = refusal.is_a?(Class) && refusal <= Exception
+        unless refusal.nil? || exception_class || refusal.respond_to?(:call)
+          raise ArgumentError, "config.feature_refusal takes an exception class, or ->(key, action) { exception or nil }, not #{refusal.inspect}"
+        end
+        @feature_refusal = refusal
       end
 
       # @param paths [Enumerable<String, Pathname>] the folders actions load from, replacing the list

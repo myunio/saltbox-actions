@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.1.0 (unreleased)
+
+An app can decide whether an action's feature is on with its own code,
+and choose what a refused call raises.
+
+- The `:callable` adapter asks `config.feature_check`, a callable given
+  the key and the action built for the caller, whether a feature is on.
+  An action whose feature is off is left out of the actions list, as
+  under `:flipper`.
+- `config.feature_refusal` names what running such an action raises:
+  an exception class, built with the key, or a callable returning an
+  exception, or nil for the gem's `not_found`. Unset, it is `not_found`.
+- `config.adapters` refuses `:flipper` and `:callable` together: an app
+  checks features with one, and a `feature_check` asks Flipper for the
+  keys it still needs.
+
 ## 2.0.0 (2026-11-16)
 
 A refusal about one item in a list names that item, so a form can show

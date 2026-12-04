@@ -58,6 +58,8 @@ module Saltbox
           "runs every call in the caller's tenant with acts_as_tenant, and refuses a person with none", nil),
         Adapter.new(:flipper, :features, "Flipper", "flipper",
           "asks Flipper whether an action's feature is on, for the tenant or the person", nil),
+        Adapter.new(:callable, :features, "Callable", nil,
+          "asks the app's config.feature_check whether an action's feature is on, and raises its config.feature_refusal when not", nil),
         Adapter.new(:paper_trail, :audit, "PaperTrail", "paper_trail",
           "stamps each PaperTrail version an action writes with the person, and notes it as a change", nil),
         Adapter.new(:pagy, :lists, "Pagy", "pagy",
@@ -89,7 +91,7 @@ module Saltbox
         #
         # @param names [Array<Symbol, String>]
         # @return [Array<Symbol>] the declared names, frozen
-        # @raise [ArgumentError] for an unknown name, or two authorization adapters
+        # @raise [ArgumentError] for an unknown name, two authorization adapters or two feature adapters
         # @raise [MissingGem] naming the gem to add
         # @api private
         def declare(names)
@@ -103,6 +105,11 @@ module Saltbox
           if authorization.size > 1
             raise ArgumentError, "config.adapters declares #{authorization.map(&:inspect).join(" and ")}: " \
               "an app authorizes its actions with one; keep one"
+          end
+          features = names.select { LIST.fetch(it).group == :features }
+          if features.size > 1
+            raise ArgumentError, "config.adapters declares #{features.map(&:inspect).join(" and ")}: " \
+              "an app checks its actions' features with one; keep one, and ask Flipper from config.feature_check if it needs both"
           end
           names.each { load(LIST.fetch(it)) }
           names.freeze
