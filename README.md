@@ -2049,12 +2049,19 @@ end
 # What running an action whose feature is off raises. Leave it unset for
 # not_found; give an exception class, built with the key, to refuse every
 # key the same way; or a callable returning an exception, or nil for not_found.
-config.feature_refusal = ->(key, _action) { PlanRequired.new(key) if Plan.key?(key) }
+config.feature_refusal = ->(key, _action) do
+  if Plan.key?(key)
+    Saltbox::Actions::Error::Forbidden.new("Your plan does not include #{key}.", code: :plan_required, details: {feature: key})
+  end
+end
 ```
 
 An action whose feature is off is left out of the actions list either way.
-Map your refusal to a response with `rescue_from` in your base class, as any
-other error of yours.
+Refuse with a `Saltbox::Actions::Error`, as above, so every surface reports
+it as a refusal with its code and status. An error of your own reaches your
+`rescue_from` handlers instead; a handler there should raise a
+`Saltbox::Actions::Error` too, since MCP and the assistant read a rendered
+response as the action's result, whatever its HTTP status.
 
 ### Approvals
 

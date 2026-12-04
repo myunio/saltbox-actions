@@ -163,7 +163,9 @@ module Saltbox
       # validations: validation_failed. Last, #confirm! refuses a :confirm
       # action the person has not approved: confirmation_required.
       def refuse!
-        raise @action.feature_refusal_for(@caller) unless @action.enabled_for?(@caller)
+        # No cause: a refusal raised while the caller handles another error
+        # would otherwise be matched by that error's rescue_from handler.
+        raise @action.feature_refusal_for(@caller), cause: nil unless @action.enabled_for?(@caller)
         raise Error::HumanRequired unless @caller.agent_allowed?(@action)
         raise Error::OutsideAccess.new(action: @action) unless @caller.reaches?(@action)
         raise Error::InsufficientScope unless @caller.includes_scope?(@action.required_scope)

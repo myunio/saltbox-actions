@@ -94,6 +94,32 @@ RSpec.describe "The seam's adapters" do
       end
     end
 
+    it "takes a callable refusal that gives an exception class, built with the key" do
+      with_settings(feature_refusal: ->(_key, _action) { refused }) do
+        expect { run.call(manager) }.to raise_error(refused, "event_preview")
+      end
+    end
+
+    it "reports a gem error as the refusal, with its code and status, on every surface" do
+      forbidden = Saltbox::Actions::Error::Forbidden.new("Not on your plan.", code: :plan_required, details: {feature: "event_preview"})
+      with_settings(feature_refusal: ->(_key, _action) { forbidden }) do
+        expect { run.call(manager) }.to raise_error(Saltbox::Actions::Error::Forbidden) { |error|
+          expect(error).to have_attributes(code: "plan_required", status: :forbidden, details: {feature: "event_preview"})
+        }
+      end
+    end
+
+    it "raises the refusal itself while the caller is handling another error, not what that error's handler gives" do
+      with_settings(feature_refusal: refused) do
+        attempt = lambda do
+          raise ActiveRecord::RecordNotFound
+        rescue ActiveRecord::RecordNotFound
+          run.call(manager)
+        end
+        expect { attempt.call }.to raise_error(refused) { |error| expect(error.cause).to be_nil }
+      end
+    end
+
     it "refuses a refusal that gives something other than an exception" do
       with_settings(feature_refusal: ->(_key, _action) { "nope" }) do
         expect { run.call(manager) }.to raise_error(ArgumentError, /config.feature_refusal gave "nope" for "event_preview"/)
