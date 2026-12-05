@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.0 (unreleased)
+## 2.1.0 (2026-12-04)
 
 An app can decide whether an action's feature is on with its own code,
 and choose what a refused call raises.
