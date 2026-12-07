@@ -66,17 +66,18 @@ module Saltbox
       # action other actions inherit from is an action too. With
       # Configuration#strict_action_paths on, each file is loaded and
       # checked first (.action_files, .action_at); otherwise the folders
-      # are eager loaded. Either way the actions are the same.
+      # are eager loaded, each by the loader it names (ActionPaths#loader_for)
+      # or the app's main loader. Either way the actions are the same.
       #
       # @return [Array<Class>]
       # @api private
       def self.descendants
+        paths = Actions.config.action_paths
         if Actions.config.strict_action_paths
           action_files.each { action_at(it) }
         else
-          roots.select(&:directory?).each { Rails.autoloaders.main.eager_load_dir(it.to_s) }
+          roots.select(&:directory?).each { (paths.loader_for(it) || Rails.autoloaders.main).eager_load_dir(it.to_s) }
         end
-        paths = Actions.config.action_paths
         named_descendants.select do |action|
           file = source(action)
           path = file && paths.for(file)
@@ -142,14 +143,14 @@ module Saltbox
       end
 
       # The constant a file's autoloader expects at its path: the loader its
-      # action folder names (ActionPaths#add), else the first of
-      # Rails.autoloaders that manages it.
+      # action folder, or a folder holding that one, names (ActionPaths#add),
+      # else the first of Rails.autoloaders that manages it.
       #
       # @param path [String]
       # @return [String, nil] such as "Events::UpdateAction", or nil when no autoloader manages the file
       # @api private
       def self.expected_constant(path)
-        loaders = [Actions.config.action_paths.for(path)&.loader, *Rails.autoloaders].compact.uniq
+        loaders = [Actions.config.action_paths.loader_for(path), *Rails.autoloaders].compact.uniq
         loaders.lazy.filter_map { it.cpath_expected_at(path) }.first
       end
 

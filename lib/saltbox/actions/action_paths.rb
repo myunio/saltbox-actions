@@ -62,8 +62,9 @@ module Saltbox
         if namespace && !namespace.match?(NAMESPACE)
           raise ArgumentError, "Action path namespace #{namespace.inspect} must be lowercase letters, digits and underscores"
         end
-        @paths.reject! { it.path.to_s == path.to_s }
-        @paths << Path.new(path:, namespace:, loader:)
+        added = Path.new(path:, namespace:, loader:)
+        @paths.reject! { same_folder?(it, added) }
+        @paths << added
         self
       end
 
@@ -78,6 +79,17 @@ module Saltbox
       # @return [Path, nil] the folder holding the file, the deepest when folders nest
       # @api private
       def for(file) = select { it.covers?(file) }.max_by { it.root.to_s.length }
+
+      # The loader a folder names, for a file or folder inside it or the
+      # folder itself. A folder nested inside another, added without a
+      # loader, takes the outer folder's.
+      #
+      # @param file [String, Pathname]
+      # @return [Zeitwerk::Loader, nil] the deepest named loader, nil when no folder names one
+      # @api private
+      def loader_for(file)
+        select { it.loader && (it.covers?(file) || it.root.to_s == file.to_s) }.max_by { it.root.to_s.length }&.loader
+      end
 
       # @param file [String] a file inside one of the folders
       # @return [Pathname] its path inside its folder: events/update_action.rb
@@ -96,6 +108,21 @@ module Saltbox
 
       # @return [String] the folders, for messages
       def to_s = map { it.path.to_s }.join(", ")
+
+      private
+
+      # Whether two entries name one folder, however each was spelled: a
+      # relative path and its absolute form are one folder once Rails.root
+      # is known.
+      #
+      # @param one [Path]
+      # @param other [Path]
+      # @return [Boolean]
+      def same_folder?(one, other)
+        return true if one.path.to_s == other.path.to_s
+        return false unless defined?(Rails.root) && Rails.root
+        one.root == other.root
+      end
     end
   end
 end

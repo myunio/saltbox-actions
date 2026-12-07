@@ -8,6 +8,12 @@
   otherwise asks each of `Rails.autoloaders`. A file no autoloader
   manages raises the boot's "must define" `ArgumentError`, naming the
   fix, instead of a `NoMethodError` on nil.
+- With `strict_action_paths` off, each folder is eager loaded by the
+  loader it names, else by the app's main loader.
+- A folder nested inside one that names a loader, added without one,
+  uses the outer folder's loader.
+- Adding a folder again by another spelling (its absolute path for a
+  relative one) replaces its entry instead of listing it twice.
 
 ## 2.1.0 (2026-12-04)
 
