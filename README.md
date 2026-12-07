@@ -1525,6 +1525,11 @@ leaves the module out (`invoices list`).
 module in its name, so a namespace would be added to it
 (`list_billing_billing_invoices`). Leave `namespace:` out for those.
 
+A folder that one of `Rails.autoloaders` does not manage, such as a
+gem's own `Zeitwerk::Loader` folder, names its loader with `loader:`
+(`action_paths.add(folder, loader: loader)`), so each file there is read
+as the class that loader expects at its path.
+
 Names and CLI commands must be unique. Two engines with an `Invoice`
 model need a namespace each, or the boot stops and names both classes.
 Every name is also a tool name on MCP and in the assistants, so the boot

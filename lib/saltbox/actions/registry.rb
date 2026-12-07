@@ -123,17 +123,34 @@ module Saltbox
       #
       # @param path [String]
       # @return [Class]
-      # @raise [ArgumentError] when the file does not define the action class its path names
+      # @raise [ArgumentError] when the file does not define the action class its path names,
+      #   or no autoloader manages it
       # @api private
       def self.action_at(path)
-        name = Rails.autoloaders.main.cpath_expected_at(path)
-        constant = name.safe_constantize
         base = Actions.config.base_class
+        name = expected_constant(path)
+        unless name
+          raise ArgumentError, "#{relative(path)} must define an action, and no autoloader manages it: " \
+            "pass its folder's loader to action_paths.add(path, loader:)"
+        end
+        constant = name.safe_constantize
         unless constant.is_a?(Class) && constant < base.constantize && Object.const_source_location(name)&.first == path
           raise ArgumentError, "#{relative(path)} must define #{name} < #{base}; " \
             "#{constant ? "#{name} is defined in #{Object.const_source_location(name)&.first&.then { relative(it) }}" : "it defines nothing of that name"}"
         end
         constant
+      end
+
+      # The constant a file's autoloader expects at its path: the loader its
+      # action folder names (ActionPaths#add), else the first of
+      # Rails.autoloaders that manages it.
+      #
+      # @param path [String]
+      # @return [String, nil] such as "Events::UpdateAction", or nil when no autoloader manages the file
+      # @api private
+      def self.expected_constant(path)
+        loaders = [Actions.config.action_paths.for(path)&.loader, *Rails.autoloaders].compact.uniq
+        loaders.lazy.filter_map { it.cpath_expected_at(path) }.first
       end
 
       # The boot checks: what each action declares, that each name can be a
@@ -411,7 +428,7 @@ module Saltbox
       def self.catalog_json = "#{JSON.pretty_generate(definitions)}\n"
 
       def self.relative(path) = Pathname(path).relative_path_from(Rails.root).to_s
-      private_class_method :relative, :named_descendants, :warn_outside, :unique!
+      private_class_method :relative, :named_descendants, :warn_outside, :unique!, :expected_constant
     end
   end
 end

@@ -25,6 +25,28 @@ RSpec.describe Saltbox::Actions::Registry do
     end
   end
 
+  it "finds a file's action through the loader its folder names, and refuses a file no autoloader manages" do
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      path = File.join(root, "probe_action.rb")
+      File.write(path, "class ProbeAction < ApplicationAction\n  kind :read\nend\n")
+      loader = Zeitwerk::Loader.new
+      loader.enable_reloading
+      loader.push_dir(root)
+      loader.setup
+      paths = Saltbox::Actions::ActionPaths.new(["app/actions"])
+      with_settings(action_paths: paths.add(root, loader:)) do
+        expect(described_class.action_at(path)).to equal(ProbeAction)
+      end
+      with_settings(action_paths: ["app/actions", root]) do
+        expect { described_class.action_at(path) }.to raise_error(ArgumentError, /probe_action\.rb must define an action, and no autoloader manages it/)
+      end
+    ensure
+      loader&.unload
+      loader&.unregister
+    end
+  end
+
   it "finds the actions as the base class's subclasses when the folder holds other files too" do
     with_settings(strict_action_paths: false) do
       described_class.reset!

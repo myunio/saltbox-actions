@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `action_paths.add(folder, loader:)` names the Zeitwerk loader that
+  manages a folder outside `Rails.autoloaders`. The registry reads each
+  action file there as the class that loader expects at its path, and
+  otherwise asks each of `Rails.autoloaders`. A file no autoloader
+  manages raises the boot's "must define" `ArgumentError`, naming the
+  fix, instead of a `NoMethodError` on nil.
+
 ## 2.1.0 (2026-12-04)
 
 An app can decide whether an action's feature is on with its own code,
