@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.3.0
+
+An action can declare what the caller's tenant must have bought, apart
+from its feature flag.
+
+- `entitlement :key` declares it. The key is kept as a string.
+- `config.entitlement_check`, a callable given the key and the action
+  built for the caller, answers whether the tenant has it. It needs no
+  adapter, and works beside `:flipper` or `:callable`.
+- The feature is checked first, then the entitlement, in one gate the
+  actions list and every surface share. An action the tenant lacks is
+  left out of the list.
+- A refused call raises `Error::EntitlementRequired` (403
+  `entitlement_required`, the key in its details), or what
+  `config.entitlement_refusal` names: an exception class, built with the
+  key, or a callable returning an exception, or nil for the default.
+- The boot check fails an action that declares an entitlement while
+  `config.entitlement_check` is not set, and, when
+  `config.entitlement_keys` lists the app's keys, one whose key it does
+  not list.
+- `feature` is unchanged.
+
 ## 2.2.0 (2026-12-07)
 
 - `action_paths.add(folder, loader:)` names the Zeitwerk loader that

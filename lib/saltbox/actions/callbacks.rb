@@ -220,6 +220,53 @@ module Saltbox
       # @api private
       def feature_refusal(key) = Adapters.declared?(:callable) ? Adapters::Features::Callable.refusal(key, self) : Error::NotFound.new
 
+      # The one gate on whether the action is there for the caller: its
+      # feature first, since an action not released yet is not found
+      # whatever the tenant bought, then its entitlement.
+      #
+      # @return [Array(Symbol, String), nil] [:feature, key] or
+      #   [:entitlement, key] for the declaration that keeps the action from
+      #   the caller, else nil
+      # @api private
+      def unavailable
+        feature = self.class.feature
+        return [:feature, feature] if feature && !feature_on?(feature)
+        entitlement = self.class.entitlement
+        return [:entitlement, entitlement] if entitlement && !entitled?(entitlement)
+        nil
+      end
+
+      # @param key [String]
+      # @return [Boolean] whether the caller's tenant has the entitlement, as
+      #   the app's config.entitlement_check answers
+      # @raise [ArgumentError] when config.entitlement_check is not set
+      # @api private
+      def entitled?(key)
+        check = Actions.config.entitlement_check or
+          raise ArgumentError, "#{self.class.name} declares entitlement #{key.inspect}, but config.entitlement_check is not set: " \
+            "set it to ->(key, action) { ... } in config/initializers/saltbox_actions.rb"
+        check.call(key, self) ? true : false
+      end
+
+      # @param key [String]
+      # @return [Exception] what running the action raises while the tenant
+      #   lacks its entitlement: the app's config.entitlement_refusal, else
+      #   Error::EntitlementRequired
+      # @raise [ArgumentError] when config.entitlement_refusal gives something else
+      # @api private
+      def entitlement_refusal(key)
+        refusal = Actions.config.entitlement_refusal
+        refusal = refusal.call(key, self) if refusal.respond_to?(:call)
+        case refusal
+        when nil then Error::EntitlementRequired.new(details: {entitlement: key})
+        when Class then refusal.new(key)
+        when Exception then refusal
+        else
+          raise ArgumentError, "config.entitlement_refusal gave #{refusal.inspect} for #{key.inspect}: " \
+            "give an exception class, an exception, or nil for entitlement_required"
+        end
+      end
+
       def apply_refreshed_caller
         fresh = refresh_caller
         raise ArgumentError, "#{self.class.name}#refresh_caller returned #{fresh.inspect}: return a Caller, such as current_caller.with(user: fresh)" unless fresh.is_a?(Caller)

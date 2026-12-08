@@ -94,10 +94,31 @@ module Saltbox
       #   returns an exception, an exception class or nil; nil gives not_found
       attr_reader :feature_refusal
 
+      # @return [#call, nil] what says whether the caller's tenant has an
+      #   action's entitlement: called with the key and the action, built for
+      #   the caller, it answers true or false. An action that declares
+      #   `entitlement` needs it: the boot check fails without it.
+      attr_reader :entitlement_check
+
+      # @return [Class, #call, nil] what running an action whose entitlement
+      #   the tenant lacks raises: an exception class, built with the key, or
+      #   a callable given the key and the action that returns an exception,
+      #   an exception class or nil; nil gives Error::EntitlementRequired
+      attr_reader :entitlement_refusal
+
+      # @return [#call, nil] what lists every valid entitlement key, called
+      #   with nothing; when set, the boot check fails an action declaring a
+      #   key not in the list. A callable, so the app's own list can load
+      #   after the initializer runs.
+      attr_reader :entitlement_keys
+
       def initialize
         @adapters = [].freeze
         @feature_check = nil
         @feature_refusal = nil
+        @entitlement_check = nil
+        @entitlement_refusal = nil
+        @entitlement_keys = nil
         @app_name = "the app"
         @base_class = "ApplicationAction"
         @action_paths = ActionPaths.new(["app/actions"])
@@ -150,6 +171,34 @@ module Saltbox
           raise ArgumentError, "config.feature_refusal takes an exception class, or ->(key, action) { exception or nil }, not #{refusal.inspect}"
         end
         @feature_refusal = refusal
+      end
+
+      # @param check [#call, nil] ->(key, action) { true or false }
+      # @raise [ArgumentError] for anything that cannot be called with a key and an action
+      def entitlement_check=(check)
+        unless check.nil? || check.respond_to?(:call)
+          raise ArgumentError, "config.entitlement_check takes ->(key, action) { ... }, answering whether the tenant has the entitlement, not #{check.inspect}"
+        end
+        @entitlement_check = check
+      end
+
+      # @param refusal [Class, #call, nil] an exception class, or ->(key, action) { exception or nil }
+      # @raise [ArgumentError] for anything else
+      def entitlement_refusal=(refusal)
+        exception_class = refusal.is_a?(Class) && refusal <= Exception
+        unless refusal.nil? || exception_class || refusal.respond_to?(:call)
+          raise ArgumentError, "config.entitlement_refusal takes an exception class, or ->(key, action) { exception or nil }, not #{refusal.inspect}"
+        end
+        @entitlement_refusal = refusal
+      end
+
+      # @param keys [#call, nil] -> { every valid key }
+      # @raise [ArgumentError] for anything that cannot be called
+      def entitlement_keys=(keys)
+        unless keys.nil? || keys.respond_to?(:call)
+          raise ArgumentError, "config.entitlement_keys takes -> { [...] }, listing every valid entitlement key, not #{keys.inspect}"
+        end
+        @entitlement_keys = keys
       end
 
       # @param paths [Enumerable<String, Pathname>] the folders actions load from, replacing the list

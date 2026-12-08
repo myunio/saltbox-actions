@@ -70,6 +70,14 @@ module Saltbox
         self.default_message = "You don't have permission to do this."
       end
 
+      # The caller's tenant lacks the entitlement the action declares
+      # (Declarations#entitlement). What running such an action raises
+      # unless the app sets config.entitlement_refusal. Its details name the
+      # entitlement.
+      class EntitlementRequired < Forbidden
+        self.default_message = "Your plan doesn't include this."
+      end
+
       # The caller sent fields of the action's model they may not set,
       # whether their input schema leaves them out or the policy refuses
       # them for the record. It keeps Forbidden's code. The words are the
