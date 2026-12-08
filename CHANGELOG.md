@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.0
+## 2.3.0 (2026-12-08)
 
 An action can declare what the caller's tenant must have bought, apart
 from its feature flag.
