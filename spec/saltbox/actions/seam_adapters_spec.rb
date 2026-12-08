@@ -69,7 +69,7 @@ RSpec.describe "The seam's adapters" do
 
     it "asks the app's feature_check with the key and the action, which knows the caller's tenant" do
       expect { run.call(manager) }.to be_not_found
-      expect(asked).to eq([["event_preview", 1]])
+      expect(asked.uniq).to eq([["event_preview", 1]])
       on << "event_preview"
       expect(run.call(manager).body).to eq("title" => "AGM")
       expect(beta).to be_listed_for(as_mcp(manager))

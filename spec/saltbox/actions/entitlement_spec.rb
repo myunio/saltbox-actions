@@ -29,7 +29,7 @@ RSpec.describe "An action's entitlement" do
 
   it "asks the app's entitlement_check with the key and the action, which knows the caller's tenant, and runs once the tenant has it" do
     expect { run.call(recap) }.to be_refused.with(:entitlement_required)
-    expect(asked).to eq([["reports", 1]])
+    expect(asked.uniq).to eq([["reports", 1]])
     expect(recap).not_to be_listed_for(as_mcp(manager))
 
     has << "reports"
@@ -60,6 +60,16 @@ RSpec.describe "An action's entitlement" do
     with_settings(entitlement_check: nil) do
       expect { run.call(recap) }.to raise_error(ArgumentError, /declares entitlement "reports", but config.entitlement_check is not set/)
     end
+  end
+
+  it "hides and refuses alike when the app's action base overrides enabled_for?" do
+    has << "reports"
+    hidden = Class.new(recap) do
+      def self.name = "Events::RecapAction"
+      def self.enabled_for?(_caller) = false
+    end
+    expect(hidden).not_to be_listed_for(as_mcp(manager))
+    expect { run.call(hidden) }.to be_not_found
   end
 
   describe "with a feature flag as well" do
@@ -117,6 +127,13 @@ RSpec.describe "An action's entitlement" do
         expect { Saltbox::Actions::Registry.validate!([named]) }
           .to raise_error(ArgumentError, /Reports::PeekAction: declares entitlement "reprots", which config.entitlement_keys does not list \(dues, reports\)/)
         expect(Saltbox::Actions::Registry.validate!([recap])).to be_nil
+      end
+    end
+
+    it "fails a configured entitlement_keys that gives nil, rather than skipping the key check" do
+      with_settings(entitlement_keys: -> {}) do
+        expect { Saltbox::Actions::Registry.validate!([named]) }
+          .to raise_error(ArgumentError, /config.entitlement_keys gave nil/)
       end
     end
 

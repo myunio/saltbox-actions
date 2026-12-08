@@ -167,8 +167,10 @@ module Saltbox
       def refuse!
         # No cause: a refusal raised while the caller handles another error
         # would otherwise be matched by that error's rescue_from handler.
-        refusal = @action.refusal_for(@caller)
-        raise refusal, cause: nil if refusal
+        # The same predicate the catalog lists by, so an app's override of
+        # enabled_for? hides and refuses alike; not_found when it refuses an
+        # action whose feature and entitlement are both there.
+        raise (@action.refusal_for(@caller) || Error::NotFound.new), cause: nil unless @action.enabled_for?(@caller)
         raise Error::HumanRequired unless @caller.agent_allowed?(@action)
         raise Error::OutsideAccess.new(action: @action) unless @caller.reaches?(@action)
         raise Error::InsufficientScope unless @caller.includes_scope?(@action.required_scope)

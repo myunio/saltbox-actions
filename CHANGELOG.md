@@ -20,6 +20,7 @@ from its feature flag.
   `config.entitlement_check` is not set, and, when
   `config.entitlement_keys` lists the app's keys, one whose key it does
   not list.
+- A call is refused by the same `enabled_for?` the actions list asks, so an app that overrides it hides and refuses alike (`not_found` when its own rule refuses). A refused call may ask the check twice: once to refuse, once to name the refusal.
 - `feature` is unchanged.
 
 ## 2.2.0 (2026-12-07)

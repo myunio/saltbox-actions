@@ -253,12 +253,12 @@ module Saltbox
       end
 
       # @return [Set<String>, nil] every valid entitlement key, from the app's
-      #   config.entitlement_keys, or nil when it lists none
-      # @raise [ArgumentError] when config.entitlement_keys gives something that is not a list
+      #   config.entitlement_keys, or nil when it is not set
+      # @raise [ArgumentError] when config.entitlement_keys gives something that is not a list, nil included
       # @api private
       def self.entitlement_keys
-        keys = Actions.config.entitlement_keys&.call
-        return if keys.nil?
+        provider = Actions.config.entitlement_keys or return
+        keys = provider.call
         raise ArgumentError, "config.entitlement_keys gave #{keys.inspect}: give every valid key, such as %w[reports dues]" unless keys.respond_to?(:map)
         keys.map(&:to_s).to_set
       end
