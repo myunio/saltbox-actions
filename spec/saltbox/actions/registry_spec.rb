@@ -25,6 +25,64 @@ RSpec.describe Saltbox::Actions::Registry do
     end
   end
 
+  # A folder of its own holding one action file, managed by a loader of its
+  # own, as a gem's actions are.
+  def with_own_loader(file = "probe_action.rb", source = "class ProbeAction < ApplicationAction\n  kind :read\nend\n")
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      path = File.join(root, file)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, source)
+      loader = Zeitwerk::Loader.new
+      loader.enable_reloading
+      loader.push_dir(root)
+      loader.setup
+      yield root, path, loader
+    ensure
+      loader&.unload
+      loader&.unregister
+    end
+  end
+
+  it "finds a file's action through the loader its folder names, and refuses a file no autoloader manages" do
+    with_own_loader do |root, path, loader|
+      with_settings(action_paths: Saltbox::Actions::ActionPaths.new(["app/actions"]).add(root, loader:)) do
+        expect(described_class.action_at(path)).to equal(ProbeAction)
+      end
+      with_settings(action_paths: ["app/actions", root]) do
+        expect { described_class.action_at(path) }.to raise_error(ArgumentError, /probe_action\.rb must define an action, and no autoloader manages it/)
+      end
+    end
+  end
+
+  it "eager loads a folder through the loader it names when the folder may hold other files" do
+    with_own_loader do |root, _path, loader|
+      with_settings(strict_action_paths: false, action_paths: Saltbox::Actions::ActionPaths.new(["app/actions"]).add(root, loader:)) do
+        expect(described_class.descendants).to include(ProbeAction)
+      end
+    end
+  end
+
+  it "takes a folder added again by its absolute path, with its loader, in place of its relative entry" do
+    with_own_loader do |root, path, loader|
+      relative = Pathname(root).relative_path_from(Rails.root).to_s
+      paths = Saltbox::Actions::ActionPaths.new(["app/actions", relative]).add(root, loader:)
+      expect(paths.count).to eq(2)
+      with_settings(action_paths: paths) do
+        expect(described_class.action_at(path)).to equal(ProbeAction)
+      end
+    end
+  end
+
+  it "reads a file in a folder nested inside another through the outer folder's loader" do
+    with_own_loader("inner/probe_action.rb", "module Inner\n  class ProbeAction < ApplicationAction\n    kind :read\n  end\nend\n") do |root, path, loader|
+      paths = Saltbox::Actions::ActionPaths.new(["app/actions"]).add(root, loader:).add(File.join(root, "inner"), namespace: "inner")
+      with_settings(action_paths: paths) do
+        expect(described_class.action_at(path)).to equal(Inner::ProbeAction)
+      end
+    end
+  end
+
   it "finds the actions as the base class's subclasses when the folder holds other files too" do
     with_settings(strict_action_paths: false) do
       described_class.reset!
