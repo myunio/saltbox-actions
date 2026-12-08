@@ -31,7 +31,7 @@ module Saltbox
 
       included do
         # Where the declarations are kept (internal): read them through the declarations themselves.
-        class_attribute :_agents, :_declared_rule, :_idempotent, :_featured, :_feature, :_permissions,
+        class_attribute :_agents, :_declared_rule, :_idempotent, :_featured, :_feature, :_entitlement, :_permissions,
           instance_accessor: false, instance_predicate: false
       end
 
@@ -138,6 +138,29 @@ module Saltbox
         def feature(key = nil)
           return _feature unless key
           self._feature = key
+        end
+
+        # What the caller's tenant must have bought for the action to run,
+        # such as a module of its plan: the app's config.entitlement_check
+        # answers whether it has it. Unlike a feature flag, which is
+        # temporary and hides unfinished work, an entitlement is permanent
+        # and the action exists either way: while the tenant lacks it, the
+        # actions list leaves the action out and running it raises the app's
+        # config.entitlement_refusal (Error::EntitlementRequired by default).
+        # An action can need a feature and an entitlement; the feature is
+        # checked first.
+        #
+        # @example
+        #   class Reports::RunAction < ApplicationAction
+        #     entitlement :reports
+        #   end
+        #
+        # @param key [String, Symbol, nil]
+        # @return [String, nil] the key, as a string
+        # @api public
+        def entitlement(key = nil)
+          return _entitlement unless key
+          self._entitlement = key.to_s
         end
 
         # Declares a record's summary: the fields a list action sends agents

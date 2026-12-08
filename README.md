@@ -18,6 +18,7 @@ loads only when your app switches it on:
 | Every call in the caller's tenant | `acts_as_tenant` | `:acts_as_tenant` in `config.adapters` |
 | Feature flags on actions | `flipper` | `:flipper` in `config.adapters` |
 | Features checked by your own code | none | `:callable` in `config.adapters`, with `config.feature_check` |
+| Entitlements: what a tenant has bought | none | `config.entitlement_check` |
 | Paging lists | `pagy` (43 or later) | `:pagy` in `config.adapters` |
 | JSON API controller | none | `:controller` in `config.adapters` |
 | MCP server for AI agents | `mcp` | `:mcp` in `config.adapters` |
@@ -1143,7 +1144,8 @@ Every surface runs an action through `Saltbox::Actions::Invocation`. It
 refuses in the same order every time, so the same call gets the same answer:
 
 1. The action's feature flag is off: `not_found`, or under `:callable`, your
-   `config.feature_refusal`.
+   `config.feature_refusal`. Then its entitlement is missing:
+   `entitlement_required`, or your `config.entitlement_refusal`.
 2. Its `agents` rule bars this caller: `human_required`.
 3. The caller's access does not reach the action.
 4. The token lacks the scope: `insufficient_scope`.
@@ -1243,6 +1245,7 @@ give them.
 | `idempotent` | Running it twice with the same input changes nothing more, when the verb does not say so. `idempotent false` says it does. |
 | `featured` | Lists it as an MCP tool of its own (see MCP). The catalog marks it `"featured": true`. |
 | `feature "key"` | A feature flag. While it is off, callers get `not_found`, or under `:callable` your `config.feature_refusal`. |
+| `entitlement :reports` | What the caller's tenant must have bought (see Entitlements). Without it, callers get `entitlement_required`, or your `config.entitlement_refusal`. |
 | `permission "events.manage"` | Permission keys the person must hold. `any_of("a", "b")` takes one of several. `permission :everyone` lets every signed-in person in. An action with no model declares one, under an authorization adapter. |
 | `output_schema(schema)` | The JSON Schema of the body it renders. |
 | `title "..."`, `description "..."` | Text for agents (see Titles and descriptions). |
@@ -2039,26 +2042,19 @@ unless `user_for_paper_trail` names one.
 ### Features from your own check
 
 `:flipper` asks Flipper whether an action's `feature` is on. When something
-else decides, such as the modules a tenant's contract covers, declare
-`:callable` instead and give the gem the check. An app declares one of the
-two; a check that also needs Flipper for some keys asks it itself:
+else decides, declare `:callable` instead and give the gem the check. An app
+declares one of the two:
 
 ```ruby
 # config/initializers/saltbox_actions.rb
 config.adapters = [:pundit, :acts_as_tenant, :callable]
 # Called with the key and the action, built for the caller, so it knows
 # action.current_tenant and action.current_user. Answers true or false.
-config.feature_check = ->(key, action) do
-  Plan.key?(key) ? action.current_tenant.plan.includes?(key) : Flipper.enabled?(key, action.current_tenant)
-end
+config.feature_check = ->(key, action) { Rollout.on?(key, action.current_tenant) }
 # What running an action whose feature is off raises. Leave it unset for
 # not_found; give an exception class, built with the key, to refuse every
 # key the same way; or a callable returning an exception, or nil for not_found.
-config.feature_refusal = ->(key, _action) do
-  if Plan.key?(key)
-    Saltbox::Actions::Error::Forbidden.new("Your plan does not include #{key}.", code: :plan_required, details: {feature: key})
-  end
-end
+config.feature_refusal = ->(key, _action) { Saltbox::Actions::Error::NotFound.new }
 ```
 
 An action whose feature is off is left out of the actions list either way.
@@ -2067,6 +2063,49 @@ it as a refusal with its code and status. An error of your own reaches your
 `rescue_from` handlers instead; a handler there should raise a
 `Saltbox::Actions::Error` too, since MCP and the assistant read a rendered
 response as the action's result, whatever its HTTP status.
+
+### Entitlements
+
+A feature flag says whether unfinished work is rolled out yet. An
+entitlement says whether the caller's tenant has bought what the action
+belongs to, such as a module its contract covers. An action declares it
+with `entitlement`, beside or instead of `feature`:
+
+```ruby
+class Reports::ExportAction < ApplicationAction
+  entitlement :reports
+end
+```
+
+The key is permanent: it names what is sold, so it stays when a flag is
+retired. The gem asks the app, which knows what each tenant has:
+
+```ruby
+# config/initializers/saltbox_actions.rb
+# Called with the key, as a string, and the action, built for the caller.
+# Answers true or false.
+config.entitlement_check = ->(key, action) { action.current_tenant.plan.includes?(key) }
+# Every key the app sells. Optional: when set, the boot check fails an action
+# whose entitlement it does not list, so a typo fails actions:check.
+config.entitlement_keys = -> { Plan::KEYS }
+# What running an action the tenant lacks raises. Leave it unset for
+# entitlement_required (403, with the key in its details); or give an
+# exception class, built with the key, or a callable returning an exception,
+# or nil for entitlement_required.
+config.entitlement_refusal = ->(key, _action) do
+  Saltbox::Actions::Error::Forbidden.new("Your plan does not include #{key}.", code: :plan_required, details: {entitlement: key})
+end
+```
+
+The feature is checked first: an action that is not rolled out yet is
+`not_found` whatever the tenant has bought, and the entitlement check is not
+asked. An action the tenant lacks is left out of the actions list, as one
+whose feature is off. Both gates are one check, shared by the list and by
+every surface that runs the action.
+
+`entitlement_check` needs no adapter. An action that declares an
+entitlement while it is not set fails the boot check (`actions:check`), and
+raises `ArgumentError` if run.
 
 ### Approvals
 
@@ -2376,8 +2415,10 @@ Writing it needs the database, like `actions:check`.
 ## Configuration
 
 Every setting is a value, with a default that works for a plain Rails app,
-except `feature_check` and `feature_refusal`, which hold your code (see
-[Features from your own check](#features-from-your-own-check)).
+except `feature_check`, `feature_refusal` and the `entitlement_` settings,
+which hold your code (see
+[Features from your own check](#features-from-your-own-check) and
+[Entitlements](#entitlements)).
 What runs around a call, and how your errors reach callers, is your base
 class's (see [The base class](#the-base-class)). Set only what you need:
 

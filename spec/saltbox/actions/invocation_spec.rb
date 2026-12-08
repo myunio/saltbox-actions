@@ -6,7 +6,7 @@ RSpec.describe Saltbox::Actions::Invocation do
     expect { invoke.call("fly_event", {}, as_screen(manager)) }.to be_refused.with(:unknown_action)
   end
 
-  it "refuses in a fixed order: feature, agents, access, scope, then the person's rights" do
+  it "refuses in a fixed order: feature and entitlement, agents, access, scope, then the person's rights" do
     allow(Events::ShowNotesAction).to receive(:enabled_for?).and_return(false)
     expect { invoke.call("show_event_notes", {id: event.id.to_s}, as_mcp(stranger)) }.to be_refused.with(:not_found)
     allow(Events::ShowNotesAction).to receive(:enabled_for?).and_call_original

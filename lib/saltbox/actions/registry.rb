@@ -164,7 +164,10 @@ module Saltbox
       def self.validate!(entries)
         # Each action's own checks come first: a name the others need, such
         # as a model's, may be the problem.
-        problems = entries.flat_map { |action| [*name_problem(action), *problems(action, declared_only: true)].map { "#{action.name}: #{it}" } }
+        keys = entitlement_keys
+        problems = entries.flat_map do |action|
+          [*name_problem(action), *entitlement_problem(action, keys), *problems(action, declared_only: true)].map { "#{action.name}: #{it}" }
+        end
         raise ArgumentError, problems.join("\n") if problems.any?
         unique!(entries, "Action names", "declare action_name on one, or give one engine's action path a namespace") { [it.action_name] }
         unique!(entries, "CLI commands", "declare cli on one, or give one engine's action path a namespace") do |action|
@@ -246,6 +249,34 @@ module Saltbox
           "#{name} is one of the gem's own tools (#{AgentTools::RESERVED.join(", ")}): declare another action_name"
         elsif !name.match?(AgentTools::NAME)
           "#{name} is not a tool name, which is 1 to #{AgentTools::MAX_NAME_LENGTH} letters, digits, _ and -: declare another action_name"
+        end
+      end
+
+      # @return [Set<String>, nil] every valid entitlement key, from the app's
+      #   config.entitlement_keys, or nil when it is not set
+      # @raise [ArgumentError] when config.entitlement_keys gives something that is not a list, nil included
+      # @api private
+      def self.entitlement_keys
+        provider = Actions.config.entitlement_keys or return
+        keys = provider.call
+        raise ArgumentError, "config.entitlement_keys gave #{keys.inspect}: give every valid key, such as %w[reports dues]" unless keys.respond_to?(:map)
+        keys.map(&:to_s).to_set
+      end
+
+      # An action that declares an entitlement needs the app's check, and,
+      # when the app lists its keys, a key in the list: never a key that
+      # reads as missing for every tenant.
+      #
+      # @param action [Class]
+      # @param keys [Set<String>, nil] every valid key, or nil when the app lists none
+      # @return [String, nil] what is wrong with its entitlement, and the fix
+      # @api private
+      def self.entitlement_problem(action, keys)
+        key = action.entitlement or return
+        if Actions.config.entitlement_check.nil?
+          "declares entitlement #{key.inspect}, and config.entitlement_check is not set: set it to ->(key, action) { ... }"
+        elsif keys && !keys.include?(key)
+          "declares entitlement #{key.inspect}, which config.entitlement_keys does not list (#{keys.sort.join(", ")}): fix the key"
         end
       end
 

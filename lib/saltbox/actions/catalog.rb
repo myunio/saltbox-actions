@@ -4,7 +4,8 @@ module Saltbox
     # entry says. An action whose policy is missing is never listed
     # (Authorization#policy_missing?). Otherwise it is listed only when all
     # four hold:
-    # - the action's feature is on for the caller;
+    # - the action's feature is on for the caller, and the caller's tenant
+    #   has its entitlement;
     # - the connection's access reaches it (Caller#access);
     # - the token has the scope the action needs;
     # - the person holds the permissions it declares, or, declaring none, the policy allows their role;
@@ -16,25 +17,34 @@ module Saltbox
       extend ActiveSupport::Concern
 
       class_methods do
-        # Whether the action's feature is on for the caller: always, unless
-        # it declares one and a feature adapter is declared, when Flipper is
-        # asked for the action's flipper_actors (:flipper) or the app's
-        # config.feature_check for the action (:callable). Asked inside the
+        # Whether the action is there for the caller: its feature is on, and
+        # the caller's tenant has its entitlement. A feature is always on
+        # unless a feature adapter is declared, when Flipper is asked for the
+        # action's flipper_actors (:flipper) or the app's
+        # config.feature_check for the action (:callable). An entitlement is
+        # the app's config.entitlement_check's to answer. Asked inside the
         # caller's set-up, so its tenant is set.
         #
         # @param caller [Caller]
-        # @return [Boolean] whether the action's feature is on for the caller, or the action needs none
+        # @return [Boolean] whether the action is there for the caller, or declares neither
         # @api public
-        def enabled_for?(caller) = feature.nil? || new(current_caller: caller).send(:feature_on?, feature)
+        def enabled_for?(caller) = (feature.nil? && entitlement.nil?) || new(current_caller: caller).send(:unavailable).nil?
 
-        # What running the action raises while its feature is off for the
-        # caller: the :callable adapter's config.feature_refusal, else
-        # not_found.
+        # What running the action raises when it is not there for the
+        # caller: for its feature, the :callable adapter's
+        # config.feature_refusal, else not_found; for its entitlement, the
+        # app's config.entitlement_refusal, else entitlement_required.
         #
         # @param caller [Caller]
-        # @return [Exception]
+        # @return [Exception, nil] nil when the action is there for the caller
         # @api private
-        def feature_refusal_for(caller) = new(current_caller: caller).send(:feature_refusal, feature)
+        def refusal_for(caller)
+          return if feature.nil? && entitlement.nil?
+          action = new(current_caller: caller)
+          gate, key = action.send(:unavailable)
+          return unless gate
+          (gate == :feature) ? action.send(:feature_refusal, key) : action.send(:entitlement_refusal, key)
+        end
 
         # The permission keys a caller's person holds, for actions that
         # declare `permission`. None by default: the app's base class defines
