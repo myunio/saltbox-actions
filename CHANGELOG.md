@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 (2026-12-07)
 
 - `action_paths.add(folder, loader:)` names the Zeitwerk loader that
   manages a folder outside `Rails.autoloaders`. The registry reads each
